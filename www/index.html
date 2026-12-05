@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KZ Companion</title>
+<style>
+:root{--bg:#eef1f4;--ink:#14202b;--mute:#5b6b78;--line:#cbd3db;--acc:#0e8a8c;--amb:#b97d0a;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--ink:#e8eef3;--mute:#93a3b0;--line:#2a3640;--acc:#3cc4c6;--amb:#e0a526;--card:#17212a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(64px + env(safe-area-inset-bottom))}
+header{padding:20px 18px 8px}h1{margin:0;font-size:1.6rem;letter-spacing:-.02em}header p{margin:2px 0 0;color:var(--mute)}
+main{padding:8px 18px;max-width:560px;margin:auto}
+section{display:none}section.on{display:block}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;margin-bottom:12px}
+.m{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+.m.u{border-left-color:var(--amb)}.m b{display:block}.m span{color:var(--mute);font-size:.9rem}
+.warn{color:var(--amb);font-size:.9rem;margin:0 0 14px}
+button{font:inherit;padding:12px 16px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:0 8px 8px 0}
+button.o{background:none;color:var(--acc)}
+h2{font-size:1.1rem;margin:18px 0 8px}
+.big{font-size:2rem;font-weight:700;margin:4px 0 12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;margin:0;border:0;border-radius:0;background:none;color:var(--mute);padding:16px 0}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+</style>
+</head>
+<body>
+<header><h1>KZ Companion</h1><p>Para fones KZ com fio</p></header>
+<main>
+<section id="modelos" class="on">
+  <input id="q" placeholder="Buscar modelo" type="search">
+  <div id="lista"></div>
+  <p class="warn">Barra âmbar = dados ainda não confirmados. Ajude a completar em models.json.</p>
+</section>
+<section id="testes">
+  <p class="warn">Comece com o volume baixo e aumente aos poucos.</p>
+  <h2>Teste de canais</h2>
+  <button id="tl">Esquerdo</button><button id="tr">Direito</button><button id="tb" class="o">Ambos</button>
+  <h2>Varredura 20 Hz a 20 kHz</h2>
+  <button id="sw">Iniciar</button><button id="sp" class="o">Parar</button>
+  <div id="hz">—</div>
+</section>
+<section id="burn">
+  <p class="warn">Ruído rosa em volume baixo. O áudio pode parar com a tela bloqueada.</p>
+  <div class="big" id="tempo">0 h 0 min</div>
+  <button id="bs">Iniciar</button><button id="bp" class="o">Parar</button><button id="br" class="o">Zerar</button>
+</section>
+</main>
+<nav><button data-t="modelos" class="on">Modelos</button><button data-t="testes">Testes</button><button data-t="burn">Burn-in</button></nav>
+<script>
+const $=s=>document.querySelector(s);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));
+  b.classList.add('on');$('#'+b.dataset.t).classList.add('on');
+});
+
+let models=[];
+function draw(){
+  const t=$('#q').value.toLowerCase();
+  const l=models.filter(m=>m.name.toLowerCase().includes(t));
+  $('#lista').innerHTML=l.length?l.map(m=>`<div class="m ${m.verified?'':'u'}"><b>${m.name}</b><span>${m.drivers||'—'} · ${m.ohm?m.ohm+' Ω':'— Ω'} · ${m.db?m.db+' dB':'— dB'}</span></div>`).join(''):'<p>Nenhum modelo encontrado.</p>';
+}
+fetch('models.json').then(r=>r.json()).then(d=>{models=d;draw()}).catch(()=>{$('#lista').textContent='Não foi possível carregar a lista de modelos.'});
+$('#q').oninput=draw;
+
+let ctx;
+const ac=()=>{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();return ctx};
+function tone(pan){
+  const c=ac(),o=c.createOscillator(),g=c.createGain(),p=c.createStereoPanner();
+  o.frequency.value=440;g.gain.value=.12;p.pan.value=pan;
+  o.connect(g).connect(p).connect(c.destination);o.start();o.stop(c.currentTime+1.5);
+}
+$('#tl').onclick=()=>tone(-1);$('#tr').onclick=()=>tone(1);$('#tb').onclick=()=>tone(0);
+
+let sw,swT;
+function stopSw(){if(sw){try{sw.stop()}catch(e){}sw=null}clearInterval(swT);$('#hz').textContent='—'}
+$('#sw').onclick=()=>{
+  stopSw();const c=ac(),o=c.createOscillator(),g=c.createGain(),t=c.currentTime,D=30;
+  o.frequency.setValueAtTime(20,t);o.frequency.exponentialRampToValueAtTime(20000,t+D);
+  g.gain.value=.1;o.connect(g).connect(c.destination);o.start();o.stop(t+D);sw=o;
+  swT=setInterval(()=>{const f=o.frequency.value;$('#hz').textContent=Math.round(f)+' Hz';if(c.currentTime>t+D)stopSw()},200);
+};
+$('#sp').onclick=stopSw;
+
+let ns,bT;
+const get=()=>{try{return +localStorage.getItem('burn')||0}catch(e){return 0}};
+const put=v=>{try{localStorage.setItem('burn',v)}catch(e){}};
+function show(){const s=get();$('#tempo').textContent=Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min'}
+function stopBurn(){if(ns){try{ns.stop()}catch(e){}ns=null}clearInterval(bT)}
+$('#bs').onclick=()=>{
+  stopBurn();const c=ac(),n=c.sampleRate*4,b=c.createBuffer(2,n,c.sampleRate);
+  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+    for(let i=0;i<n;i++){const w=Math.random()*2-1;
+      b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;
+      d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926}}
+  const s=c.createBufferSource(),g=c.createGain();s.buffer=b;s.loop=true;g.gain.value=.15;
+  s.connect(g).connect(c.destination);s.start();ns=s;
+  bT=setInterval(()=>{put(get()+1);show()},1000);
+};
+$('#bp').onclick=stopBurn;
+$('#br').onclick=()=>{put(0);show()};
+show();
+</script>
+</body>
+</html>w
